@@ -118,7 +118,12 @@ async function fbInit() {
     },
     updateReport(code, id, patch) { return fs.updateDoc(fs.doc(repCol(code), id), patch); },
     deleteReport(code, id) { return fs.deleteDoc(fs.doc(repCol(code), id)); },
-    login(email, pw) { return au.signInWithEmailAndPassword(auth, email, pw); },
+    async login() {
+      const p = new au.GoogleAuthProvider(); p.setCustomParameters({prompt: 'select_account'});
+      try { return await au.signInWithPopup(auth, p); }
+      catch (e) { if (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment') return au.signInWithRedirect(auth, p); throw e; }
+    },
+    currentEmail() { return auth.currentUser && auth.currentUser.email; },
     logout() { return au.signOut(auth); },
     onAuth(cb) { au.onAuthStateChanged(auth, cb); },
     resetPw(email) { return au.sendPasswordResetEmail(auth, email); }
@@ -452,7 +457,7 @@ async function startAdmin() {
       renderAdmin();
     } catch (e) {
       console.error(e);
-      if (e.code === 'permission-denied') { $app.innerHTML = mast('ממשק רכזת') + `<div class="wrap center"><div class="big">אין הרשאה.</div><p class="lead">המשתמש הזה לא מוגדר כרכזת.</p><div class="stack"><button class="btn" id="lo">יציאה</button></div></div>`; document.getElementById('lo').onclick = () => db.logout().then(() => DEMO && loginScreen()); }
+      if (e.code === 'permission-denied') { $app.innerHTML = mast('ממשק רכזת') + `<div class="wrap center"><div class="big">אין הרשאה.</div><p class="lead">החשבון ${esc((db.currentEmail && db.currentEmail()) || '')} לא מוגדר כרכזת. צאי ונסי עם החשבון הנכון.</p><div class="stack"><button class="btn" id="lo">יציאה</button></div></div>`; document.getElementById('lo').onclick = () => db.logout().then(() => loginScreen()); }
       else toast('שגיאה בטעינה: ' + (e.message || e));
     }
   });
@@ -462,21 +467,15 @@ async function loadReports() { A.reports = await (await getDB()).listReports(A.c
 function loginScreen(err) {
   $app.innerHTML = mast('ממשק רכזת') + `<div class="wrap center">
     <div class="big">שלום<br>${esc(COORD)}.</div>
-    ${DEMO ? `<p class="lead">במצב הדגמה אין סיסמה — פשוט לוחצים כניסה.</p>` : `<p class="lead">כניסה עם המייל והסיסמה שלך.</p>
-    <input class="field" id="em" type="email" placeholder="מייל" dir="ltr" autocomplete="username" style="margin-bottom:14px">
-    <input class="field" id="pw" type="password" placeholder="סיסמה" dir="ltr" autocomplete="current-password">`}
-    <div class="stack"><button class="btn ink" id="li">כניסה</button>${DEMO ? '' : `<button class="btn" id="fp">שכחתי סיסמה</button>`}</div>
+    <p class="lead">${DEMO ? 'במצב הדגמה אין סיסמה — פשוט לוחצים כניסה.' : 'כניסה עם חשבון ה-Google (Gmail) שלך.'}</p>
+    <div class="stack"><button class="btn ink" id="li">${DEMO ? 'כניסה' : 'כניסה עם Google'}</button></div>
     ${err ? `<div class="err">${esc(err)}</div>` : ''}
     <p class="note" style="margin-top:28px"><a href="./" style="color:inherit">← לדיווח מדריכים</a></p></div>`;
   document.getElementById('li').onclick = async () => {
     const db = await getDB();
-    try {
-      if (DEMO) { await db.login(); return startAdmin(); }
-      await db.login(document.getElementById('em').value.trim(), document.getElementById('pw').value);
-    } catch (e) { loginScreen('המייל או הסיסמה לא נכונים'); }
+    try { await db.login(); if (DEMO) startAdmin(); }
+    catch (e) { console.error(e); if (e.code !== 'auth/popup-closed-by-user' && e.code !== 'auth/cancelled-popup-request') loginScreen('הכניסה לא הצליחה. נסי שוב.'); }
   };
-  const fp = document.getElementById('fp');
-  if (fp) fp.onclick = async () => { const em = document.getElementById('em').value.trim(); if (!em) return toast('כתבי קודם את המייל'); try { await (await getDB()).resetPw(em); toast('נשלח מייל לאיפוס סיסמה'); } catch (e) { toast('לא הצלחתי לשלוח'); } };
 }
 
 function setupScreen(err) {
@@ -739,7 +738,7 @@ function bindLists() {
   };
   document.querySelectorAll('[data-ok]').forEach(b => b.onclick = () => decide(b.dataset.ok, true));
   document.querySelectorAll('[data-no]').forEach(b => b.onclick = () => decide(b.dataset.no, false));
-  document.getElementById('lo').onclick = async () => { await (await getDB()).logout(); if (DEMO) loginScreen(); };
+  document.getElementById('lo').onclick = async () => { await (await getDB()).logout(); loginScreen(); };
 }
 
 /* ---------- boot ---------- */

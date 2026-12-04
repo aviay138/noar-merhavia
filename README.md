@@ -11,8 +11,8 @@
 1. נכנסים ל-https://console.firebase.google.com ← **Create a project** ← שם: `noar-merhavia` (את Google Analytics אפשר לכבות).
 2. **Build → Firestore Database → Create database** ← מיקום `eur3 (europe-west)` ← **Production mode**.
 3. בלשונית **Rules** מדביקים את התוכן של `firestore.rules`, מחליפים את שתי כתובות המייל במיילים של נעמה ושלך, ולוחצים **Publish**.
-4. **Build → Authentication → Get started → Email/Password → Enable**.
-5. **Authentication → Users → Add user**: מוסיפים את המייל של נעמה עם סיסמה, ואת המייל שלך.
+4. **Build → Authentication → Sign-in method → Google → Enable**. נעמה ואביחי נכנסים עם חשבון ה-Gmail שלהם, בלי סיסמה נפרדת.
+5. רק המיילים שמופיעים בכללי האבטחה מקבלים גישה לממשק הרכזת.
 6. **Authentication → Settings → Authorized domains → Add domain**: `<user>.github.io`
 7. ⚙️ **Project settings → General → Your apps → `</>` (Web)** ← שם `noar` ← מעתיקים את `firebaseConfig` ומדביקים אותו בקובץ `config.js`.
 
@@ -21,7 +21,7 @@
 2. **Settings → Pages → Deploy from a branch → main / root → Save**.
 
 ### 3. הפעלה
-1. נעמה נכנסת ל-`…/#admin` עם המייל והסיסמה שלה.
+1. נעמה נכנסת ל-`…/#admin` ולוחצת "כניסה עם Google".
 2. בפעם הראשונה המערכת מבקשת את **קוד המדריכים**. הקוד טוען את רשימות החניכים.
 3. בלשונית **רשימות** יש קישור מוכן למדריכים. שולחים אותו בקבוצת הווצאפ.
 
