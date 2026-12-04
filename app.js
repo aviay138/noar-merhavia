@@ -302,6 +302,7 @@ function renderForm() {
   const groupChips = org.groups.map(g => `<button class="chip grade${g.length > 2 ? ' wide' : ''}${f.groups.includes(g) ? ' on' : ''}" data-g="${esc(g)}">${esc(g)}</button>`).join('');
   const actChips = ACTIVITIES.map(a => `<button class="chip${f.type === a ? ' on' : ''}" data-a="${esc(a)}">${esc(a)}</button>`).join('');
   $app.innerHTML = mast('דיווח נוכחות') + `<main class="wrap">
+    ${S.fromAdmin ? `<div class="toolbar"><button class="btn" id="backAdmin">→ חזרה לממשק הרכזת</button></div>` : ''}
     <section class="sec"><h2><span class="n">01</span>מי מדריך/ה?</h2>
       <input class="field" id="inst" placeholder="השם שלך" value="${esc(f.instructor)}" autocomplete="name">
     </section>
@@ -350,6 +351,7 @@ function renderForm() {
   document.getElementById('spText').oninput = e => { f.special.text = e.target.value; };
   document.getElementById('spFollow').onchange = e => { f.special.followUp = e.target.checked; };
   document.getElementById('send').onclick = submit;
+  const ba = document.getElementById('backAdmin'); if (ba) ba.onclick = backToAdmin;
   renderKids();
 }
 
@@ -443,9 +445,11 @@ function doneScreen(r, queued) {
     <div class="big">נשלח.<br>תודה ${esc(r.instructor)}!</div>
     <p class="lead">${esc(act)} · ${r.groups.map(g => 'שכבת ' + esc(g)).join(', ')} · ${esc(heFull(r.date))}<br><b>${r.attendees.length + r.newKids.length}</b> חניכים הגיעו.</p>
     ${queued ? `<p class="lead" style="background:var(--wheat);color:var(--ink);padding:10px">אין קליטה כרגע — הדיווח שמור ויישלח אוטומטית כשתחזור קליטה.</p>` : ''}
-    <p class="lead">הדיווח כבר מחכה ל${esc(COORD)} באפליקציה.</p>
+    <p class="lead">${S.fromAdmin ? 'הדיווח נשמר ביומן.' : `הדיווח כבר מחכה ל${esc(COORD)} באפליקציה.`}</p>
     <div class="stack"><button class="btn wa" id="wa">שליחת הדיווח כמסמך PDF בווצאפ ↗</button>
-    <button class="btn" id="again" style="background:var(--paper)">דיווח נוסף</button></div></div></div>`;
+    <button class="btn" id="again" style="background:var(--paper)">דיווח נוסף</button>
+    ${S.fromAdmin ? `<button class="btn ink" id="toAdmin">→ חזרה לממשק הרכזת</button>` : ''}</div></div></div>`;
+  const ta = document.getElementById('toAdmin'); if (ta) ta.onclick = backToAdmin;
   document.getElementById('again').onclick = () => { S.form = freshForm(); renderForm(); window.scrollTo(0, 0); };
   document.getElementById('wa').onclick = async e => {
     const b = e.currentTarget; b.disabled = true; const t = b.textContent; b.innerHTML = '<span class="spin"></span> מכין מסמך…';
@@ -565,7 +569,7 @@ function bindRange() {
 function filtered() { return A.reports.filter(r => inRange(r) && (!A.group || r.groups.includes(A.group))); }
 
 function renderAdmin() {
-  const tabs = [['feed', 'יומן', '◐'], ['kids', 'חניכים', '◉'], ['stats', 'נתונים', '▤'], ['lists', 'רשימות', '☰']];
+  const tabs = [['feed', 'יומן', '◐'], ['report', 'דיווח', '✚'], ['kids', 'חניכים', '◉'], ['stats', 'נתונים', '▤'], ['lists', 'רשימות', '☰']];
   let body = '';
   if (A.tab === 'feed') body = viewFeed();
   if (A.tab === 'kids') body = viewKids();
@@ -573,12 +577,24 @@ function renderAdmin() {
   if (A.tab === 'lists') body = viewLists();
   $app.innerHTML = mast('ממשק רכזת · ' + COORD) + `<main class="wrap">${body}<div class="spacer"></div></main>
     <nav class="tabs">${tabs.map(([k, l, i]) => `<button data-t="${k}" class="${A.tab === k ? 'on' : ''}"><b>${i}</b>${l}</button>`).join('')}</nav>`;
-  document.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { A.tab = b.dataset.t; A.open = null; renderAdmin(); window.scrollTo(0, 0); });
+  document.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { if (b.dataset.t === 'report') return openReportFromAdmin(); A.tab = b.dataset.t; A.open = null; renderAdmin(); window.scrollTo(0, 0); });
   bindRange();
   if (A.tab === 'feed') bindFeed();
   if (A.tab === 'stats') bindStats();
   if (A.tab === 'lists') bindLists();
   if (A.tab === 'kids') bindKids();
+}
+
+function openReportFromAdmin() {
+  S.org = A.org; S.code = A.code; S.fromAdmin = true;
+  LS.set('code', A.code); LS.set('org_cache', A.org);
+  S.form = freshForm(); if (!S.form.instructor) S.form.instructor = COORD;
+  renderForm(); window.scrollTo(0, 0);
+}
+async function backToAdmin() {
+  S.fromAdmin = false; A.tab = 'feed';
+  try { await loadReports(); } catch (e) {}
+  renderAdmin(); window.scrollTo(0, 0);
 }
 
 /* ---- feed ---- */
