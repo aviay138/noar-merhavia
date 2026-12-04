@@ -1,0 +1,28 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ⚠️ להחליף את שתי הכתובות במיילים של נעמה ושלך (באותיות קטנות)
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email.lower() in ['naama@example.com', 'avihay@example.com'];
+    }
+
+    // org/{code} = רשימת החניכים וההגדרות. מי שמכיר את הקוד יכול לקרוא (מדריכים).
+    match /org/{code} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create, update, delete: if isAdmin();
+
+      // דיווחי נוכחות: מדריכים רק שולחים דיווח חדש, רק נעמה קוראת ועורכת.
+      match /reports/{reportId} {
+        allow create: if exists(/databases/$(database)/documents/org/$(code))
+          && request.resource.data.keys().hasAll(['date', 'groups', 'instructor', 'attendees', 'activity'])
+          && request.resource.data.instructor is string
+          && request.resource.data.instructor.size() < 80
+          && request.resource.data.attendees.size() <= 400;
+        allow read, update, delete: if isAdmin();
+      }
+    }
+  }
+}
