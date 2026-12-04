@@ -494,23 +494,22 @@ const AUTH_ERR = {
   'auth/invalid-action-code': 'קישור הכניסה כבר שומש או פג תוקף. שלחי קישור חדש.',
   'auth/expired-action-code': 'קישור הכניסה פג תוקף. שלחי קישור חדש.'
 };
+const inApp = () => /FBAN|FBAV|Instagram|WhatsApp|Line\/|; wv\)|GSA\//i.test(navigator.userAgent);
 const authMsg = e => (AUTH_ERR[e.code] || 'הכניסה לא הצליחה.') + (e.code ? ` (${e.code})` : '');
 
 function loginScreen(err, info) {
   $app.innerHTML = mast('ממשק רכזת') + `<div class="wrap center">
     <div class="big">שלום<br>${esc(COORD)}.</div>
     ${DEMO ? `<p class="lead">במצב הדגמה אין סיסמה — פשוט לוחצים כניסה.</p><div class="stack"><button class="btn ink" id="li">כניסה</button></div>` : `
-    <p class="lead">הכי פשוט: כניסה עם חשבון ה-Gmail שלך.</p>
+    <p class="lead">כניסה עם חשבון ה-Google (Gmail) שלך.</p>
     <div class="stack"><button class="btn ink" id="li">כניסה עם Google</button></div>
-    <p class="lead" style="margin-top:30px">או: נשלח לך קישור כניסה למייל. לוחצים עליו ונכנסים — עובד בכל טלפון.</p>
-    <input class="field" id="em" type="email" dir="ltr" placeholder="המייל שלך" autocomplete="email" value="${esc(LS.get('link_email', ''))}">
-    <div class="stack"><button class="btn" id="sl">שלחו לי קישור כניסה</button></div>`}
+    ${inApp() ? `<div class="alert"><b>האתר נפתח בתוך ווצאפ/אינסטגרם.</b> Google לא מאפשרת להתחבר מכאן. לחצי על ⋮ או ⋯ למעלה ובחרי <b>"פתיחה בדפדפן"</b> (כרום או ספארי), ושם תתחברי.</div>` : ''}`}
     ${info ? `<p class="lead" style="background:var(--wheat);padding:10px;margin-top:16px">${esc(info)}</p>` : ''}
     ${err ? `<div class="err">${esc(err)}</div>` : ''}
     <p class="note" style="margin-top:28px"><a href="./" style="color:inherit">← לדיווח מדריכים</a></p></div>`;
   document.getElementById('li').onclick = () => {
     if (DEMO) { DemoDB.login().then(startAdmin); return; }
-    DB.login().catch(e => { console.error(e); if (e.code !== 'auth/popup-closed-by-user' && e.code !== 'auth/cancelled-popup-request') loginScreen(authMsg(e) + ' אפשר להיכנס עם קישור למייל ↓'); });
+    DB.login().catch(e => { console.error(e); if (e.code !== 'auth/popup-closed-by-user' && e.code !== 'auth/cancelled-popup-request') loginScreen(authMsg(e) + (e.code === 'auth/popup-blocked' ? ' אפשרי חלונות קופצים לאתר ונסי שוב.' : '')); });
   };
   const sl = document.getElementById('sl');
   if (sl) sl.onclick = async () => {
