@@ -2,10 +2,10 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // ⚠️ להחליף את שתי הכתובות במיילים של נעמה ושלך (באותיות קטנות)
+    // המיילים של נעמה ושל אביחי
     function isAdmin() {
       return request.auth != null
-        && request.auth.token.email.lower() in ['naama@example.com', 'avihay@example.com'];
+        && request.auth.token.email.lower() in ['naamamybird@gmail.com', 'aviay138@gmail.com'];
     }
 
     // org/{code} = רשימת החניכים וההגדרות. מי שמכיר את הקוד יכול לקרוא (מדריכים).
