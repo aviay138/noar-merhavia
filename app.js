@@ -246,7 +246,7 @@ function mast(sub) {
     <h1 class="brand">נוער<br>מרחביה<small>${esc(sub)}</small></h1>
     </div>
     ${DEMO ? `<div class="demo">מצב הדגמה — הנתונים נשמרים רק במכשיר הזה עד שנחבר את מסד הנתונים.</div>` : ''}
-    </div><div class="band"><div class="today">${esc(heDay(t))}<b>${shortDate(t)}</b></div><div class="sun"></div><img class="sky" src="skyline.png" alt="קו מרחביה"><div class="s s1"></div><div class="s s2"></div><div class="s s3"></div></div></header>`;
+    </div><div class="band"><div class="today">${esc(heDay(t))}<b>${shortDate(t)}</b></div><div class="sun"></div><img class="sky" src="skyline.png" alt="קן מרחביה"><div class="s s1"></div><div class="s s2"></div><div class="s s3"></div></div></header>`;
 }
 
 /* ================= INSTRUCTOR ================= */
