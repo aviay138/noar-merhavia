@@ -1,6 +1,6 @@
 // Service worker: keeps the app shell available offline.
-const CACHE = 'noar-v3';
-const SHELL = ['./', './index.html', './app.js', './config.js', './roster.enc.js', './manifest.json',
+const CACHE = 'noar-v4';
+const SHELL = ['./', './index.html', './app.js', './config.js', './manifest.json',
   './icon-192.png', './icon-512.png', './apple-touch-icon.png', './logo.png', './logo-light.png', './skyline.png', './vendor/html2canvas.min.js', './vendor/jspdf.umd.min.js'];
 
 self.addEventListener('install', e => {

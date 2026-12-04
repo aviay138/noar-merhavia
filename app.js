@@ -64,6 +64,7 @@ const DemoDB = {
   async listReports() { const all = LS.get('demo_reports', {}); return Object.entries(all).map(([id, r]) => ({id, ...r})).sort((a, b) => b.date.localeCompare(a.date)); },
   async updateReport(code, id, patch) { const all = LS.get('demo_reports', {}); if (all[id]) { Object.assign(all[id], patch); LS.set('demo_reports', all); } },
   async deleteReport(code, id) { const all = LS.get('demo_reports', {}); delete all[id]; LS.set('demo_reports', all); },
+  async moveOrg(oldCode, newCode, org) { LS.set('demo_org', {...org, code: newCode}); },
   async login() { LS.set('demo_admin', true); return true; },
   async logout() { LS.del('demo_admin'); },
   onAuth(cb) { cb(LS.get('demo_admin', false) ? {email: 'demo'} : null); },
@@ -118,6 +119,13 @@ async function fbInit() {
     },
     updateReport(code, id, patch) { return fs.updateDoc(fs.doc(repCol(code), id), patch); },
     deleteReport(code, id) { return fs.deleteDoc(fs.doc(repCol(code), id)); },
+    async moveOrg(oldCode, newCode, org, reports) {
+      const o = {...org}; delete o.code;
+      await fs.setDoc(orgRef(newCode), o);
+      for (const r of reports) { const {id, ...data} = r; await fs.setDoc(fs.doc(repCol(newCode), id), data); }
+      for (const r of reports) await fs.deleteDoc(fs.doc(repCol(oldCode), r.id));
+      await fs.deleteDoc(orgRef(oldCode));
+    },
     async login() {
       const p = new au.GoogleAuthProvider(); p.setCustomParameters({prompt: 'select_account'});
       try { return await au.signInWithPopup(auth, p); }
@@ -691,6 +699,9 @@ function viewLists() {
   <h3 class="t">קישור למדריכים</h3>
   <p class="note">שלחי את הקישור הזה למדריכים בווצאפ. הוא נכנס ישר בלי להקליד קוד. קוד המדריכים: <b dir="ltr">${esc(A.code)}</b></p>
   <div class="toolbar"><button class="btn ink" id="cpLink">העתקת קישור</button><a class="btn wa" style="text-decoration:none" target="_blank" href="https://wa.me/?text=${encodeURIComponent('דיווח נוכחות נוער מרחביה 👇\n' + link)}">שליחה בווצאפ ↗</a></div>
+  <h3 class="t">שינוי קוד המדריכים</h3>
+  <p class="note">אחרי שינוי הקוד, הקישור הישן יפסיק לעבוד ויהיה צריך לשלוח למדריכים את הקישור החדש. כל הדיווחים נשמרים.</p>
+  <div class="toolbar"><input class="field" id="newCode" placeholder="קוד חדש" autocapitalize="off" autocomplete="off"><button class="btn ink" id="chCode">שינוי</button></div>
   <h3 class="t">הווצאפ של ${esc(COORD)}</h3>
   <p class="note">המספר שאליו יישלחו דוחות כשמכשיר לא תומך בשיתוף קובץ ישיר.</p>
   <div class="toolbar"><input class="field" id="wa" type="tel" dir="ltr" placeholder="050-0000000" value="${esc((A.org.settings || {}).whatsapp || '')}"><button class="btn ink" id="saveWa">שמירה</button></div>
@@ -722,6 +733,18 @@ function bindLists() {
     if (!first) return toast('צריך שם פרטי');
     const groups = [grade, ...[...document.querySelectorAll('[data-xg]:checked')].map(c => c.dataset.xg)];
     A.org.kids.push({id: 'k' + uid(), first, last, grade, groups}); await saveOrg(); toast(`${first} נוסף/ה`); renderAdmin();
+  };
+  document.getElementById('chCode').onclick = async e => {
+    const nc = document.getElementById('newCode').value.trim().replace(/\s+/g, '-');
+    if (nc.length < 4 || /[\/]/.test(nc)) return toast('קוד צריך לפחות 4 תווים, בלי /');
+    if (nc === A.code) return toast('זה כבר הקוד');
+    if (!confirm(`לשנות את קוד המדריכים ל-"${nc}"? הקישור הישן יפסיק לעבוד.`)) return;
+    await withBusy(e.currentTarget, async () => {
+      const db = await getDB();
+      if (await db.getOrg(nc)) { toast('הקוד הזה כבר תפוס'); return; }
+      await db.moveOrg(A.code, nc, A.org, A.reports);
+      A.code = nc; A.org.code = nc; await loadReports(); renderAdmin(); toast('הקוד שונה ✓');
+    });
   };
   document.getElementById('saveWa').onclick = async () => { A.org.settings = {...(A.org.settings || {}), whatsapp: document.getElementById('wa').value.trim()}; await saveOrg(); toast('נשמר'); };
   document.getElementById('cpLink').onclick = async () => { const link = location.origin + location.pathname.replace(/index\.html$/, '') + '?k=' + encodeURIComponent(A.code); try { await navigator.clipboard.writeText(link); toast('הקישור הועתק'); } catch (e) { prompt('העתיקי את הקישור:', link); } };
