@@ -126,11 +126,18 @@ async function fbInit() {
       for (const r of reports) await fs.deleteDoc(fs.doc(repCol(oldCode), r.id));
       await fs.deleteDoc(orgRef(oldCode));
     },
-    async login() {
+    login() {
+      // called synchronously from the click so mobile browsers allow the popup
       const p = new au.GoogleAuthProvider(); p.setCustomParameters({prompt: 'select_account'});
-      try { return await au.signInWithPopup(auth, p); }
-      catch (e) { if (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment') return au.signInWithRedirect(auth, p); throw e; }
+      return au.signInWithPopup(auth, p);
     },
+    async sendLink(email) {
+      const url = location.origin + location.pathname.replace(/index\.html$/, '') + '?admin=1';
+      await au.sendSignInLinkToEmail(auth, email, {url, handleCodeInApp: true});
+      LS.set('link_email', email);
+    },
+    isLink(href) { return au.isSignInWithEmailLink(auth, href); },
+    async finishLink(email, href) { await au.signInWithEmailLink(auth, email, href); LS.del('link_email'); },
     currentEmail() { return auth.currentUser && auth.currentUser.email; },
     logout() { return au.signOut(auth); },
     onAuth(cb) { au.onAuthStateChanged(auth, cb); },
@@ -455,6 +462,12 @@ async function startAdmin() {
   $app.innerHTML = mast('ממשק רכזת') + `<div class="wrap center" style="min-height:30vh"><p class="lead"><span class="spin"></span> מתחבר…</p></div>`;
   let db;
   try { db = await getDB(); } catch (e) { $app.innerHTML = mast('ממשק רכזת') + `<div class="wrap"><p class="err">אין חיבור. נסו שוב.</p></div>`; return; }
+  if (!DEMO && db.isLink(location.href)) {
+    let em = LS.get('link_email', '');
+    if (!em) em = (prompt('לאישור, כתבי שוב את המייל שלך:') || '').trim().toLowerCase();
+    try { await db.finishLink(em, location.href); } catch (e) { console.error(e); history.replaceState(null, '', location.pathname + '#admin'); return loginScreen(authMsg(e)); }
+    history.replaceState(null, '', location.pathname + '#admin');
+  }
   db.onAuth(async user => {
     if (!user) return loginScreen();
     try {
@@ -472,17 +485,40 @@ async function startAdmin() {
 }
 async function loadReports() { A.reports = await (await getDB()).listReports(A.code); }
 
-function loginScreen(err) {
+const AUTH_ERR = {
+  'auth/popup-blocked': 'הדפדפן חסם את חלון הכניסה של Google.',
+  'auth/operation-not-supported-in-this-environment': 'כניסה עם Google לא נתמכת כאן.',
+  'auth/unauthorized-domain': 'האתר לא מאושר לכניסה (unauthorized-domain).',
+  'auth/network-request-failed': 'אין חיבור לאינטרנט.',
+  'auth/invalid-email': 'כתובת המייל לא תקינה.',
+  'auth/invalid-action-code': 'קישור הכניסה כבר שומש או פג תוקף. שלחי קישור חדש.',
+  'auth/expired-action-code': 'קישור הכניסה פג תוקף. שלחי קישור חדש.'
+};
+const authMsg = e => (AUTH_ERR[e.code] || 'הכניסה לא הצליחה.') + (e.code ? ` (${e.code})` : '');
+
+function loginScreen(err, info) {
   $app.innerHTML = mast('ממשק רכזת') + `<div class="wrap center">
     <div class="big">שלום<br>${esc(COORD)}.</div>
-    <p class="lead">${DEMO ? 'במצב הדגמה אין סיסמה — פשוט לוחצים כניסה.' : 'כניסה עם חשבון ה-Google (Gmail) שלך.'}</p>
-    <div class="stack"><button class="btn ink" id="li">${DEMO ? 'כניסה' : 'כניסה עם Google'}</button></div>
+    ${DEMO ? `<p class="lead">במצב הדגמה אין סיסמה — פשוט לוחצים כניסה.</p><div class="stack"><button class="btn ink" id="li">כניסה</button></div>` : `
+    <p class="lead">הכי פשוט: כניסה עם חשבון ה-Gmail שלך.</p>
+    <div class="stack"><button class="btn ink" id="li">כניסה עם Google</button></div>
+    <p class="lead" style="margin-top:30px">או: נשלח לך קישור כניסה למייל. לוחצים עליו ונכנסים — עובד בכל טלפון.</p>
+    <input class="field" id="em" type="email" dir="ltr" placeholder="המייל שלך" autocomplete="email" value="${esc(LS.get('link_email', ''))}">
+    <div class="stack"><button class="btn" id="sl">שלחו לי קישור כניסה</button></div>`}
+    ${info ? `<p class="lead" style="background:var(--wheat);padding:10px;margin-top:16px">${esc(info)}</p>` : ''}
     ${err ? `<div class="err">${esc(err)}</div>` : ''}
     <p class="note" style="margin-top:28px"><a href="./" style="color:inherit">← לדיווח מדריכים</a></p></div>`;
-  document.getElementById('li').onclick = async () => {
-    const db = await getDB();
-    try { await db.login(); if (DEMO) startAdmin(); }
-    catch (e) { console.error(e); if (e.code !== 'auth/popup-closed-by-user' && e.code !== 'auth/cancelled-popup-request') loginScreen('הכניסה לא הצליחה. נסי שוב.'); }
+  document.getElementById('li').onclick = () => {
+    if (DEMO) { DemoDB.login().then(startAdmin); return; }
+    DB.login().catch(e => { console.error(e); if (e.code !== 'auth/popup-closed-by-user' && e.code !== 'auth/cancelled-popup-request') loginScreen(authMsg(e) + ' אפשר להיכנס עם קישור למייל ↓'); });
+  };
+  const sl = document.getElementById('sl');
+  if (sl) sl.onclick = async () => {
+    const em = document.getElementById('em').value.trim().toLowerCase();
+    if (!em.includes('@')) return toast('כתבי את המייל שלך');
+    sl.disabled = true; sl.innerHTML = '<span class="spin"></span>';
+    try { await DB.sendLink(em); loginScreen(null, `שלחנו קישור כניסה ל-${em}. פתחי את המייל (בדקי גם ב"ספאם") ולחצי על הקישור.`); }
+    catch (e) { console.error(e); loginScreen(authMsg(e)); }
   };
 }
 
@@ -765,7 +801,7 @@ function bindLists() {
 }
 
 /* ---------- boot ---------- */
-function route() { if (location.hash.startsWith('#admin')) startAdmin(); else startInstructor(); }
+function route() { const p = new URLSearchParams(location.search); if (location.hash.startsWith('#admin') || p.has('admin') || p.get('mode') === 'signIn') startAdmin(); else startInstructor(); }
 window.addEventListener('hashchange', route);
 if ('serviceWorker' in navigator && location.protocol === 'https:' && !DEMO) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
