@@ -117,12 +117,17 @@ async function fbInit() {
       const q = await fs.getDocs(fs.query(repCol(code), fs.orderBy('date', 'desc')));
       return q.docs.map(d => { const x = d.data(); if (x.createdAt && x.createdAt.toDate) x.createdAt = x.createdAt.toDate().toISOString(); return {id: d.id, ...x}; });
     },
+    watchReports(code, cb) {
+      return fs.onSnapshot(fs.query(repCol(code), fs.orderBy('date', 'desc')), {includeMetadataChanges: true},
+        q => cb(q.docs.map(d => { const x = d.data(); if (x.createdAt && x.createdAt.toDate) x.createdAt = x.createdAt.toDate().toISOString(); return {id: d.id, ...x, pending: d.metadata.hasPendingWrites}; })),
+        e => { console.error(e); toast('העדכון האוטומטי נעצר. סגרו ופתחו את האפליקציה.'); });
+    },
     updateReport(code, id, patch) { return fs.updateDoc(fs.doc(repCol(code), id), patch); },
     deleteReport(code, id) { return fs.deleteDoc(fs.doc(repCol(code), id)); },
     async moveOrg(oldCode, newCode, org, reports) {
       const o = {...org}; delete o.code;
       await fs.setDoc(orgRef(newCode), o);
-      for (const r of reports) { const {id, ...data} = r; await fs.setDoc(fs.doc(repCol(newCode), id), data); }
+      for (const r of reports) { const {id, pending, ...data} = r; await fs.setDoc(fs.doc(repCol(newCode), id), data); }
       for (const r of reports) await fs.deleteDoc(fs.doc(repCol(oldCode), r.id));
       await fs.deleteDoc(orgRef(oldCode));
     },
@@ -324,6 +329,7 @@ function renderForm() {
         <label class="check"><input type="checkbox" id="spFollow" ${f.special.followUp ? 'checked' : ''}> חשוב ש${esc(COORD)} תעקוב אחרי זה</label>
       </div>
     </section>
+    ${S.fromAdmin ? '' : '<p class="note"><a href="#admin" style="color:inherit">כניסת רכזת ←</a></p>'}
     <div class="spacer"></div></main>
     <div class="bar"><div class="wrap"><div class="count" id="cnt"></div><button class="send" id="send">שליחה</button></div></div>`;
 
@@ -462,6 +468,19 @@ function doneScreen(r, queued) {
 /* ================= ADMIN (Naama) ================= */
 const A = {org: null, code: null, reports: [], tab: 'feed', open: null, month: todayISO().slice(0, 7), range: 'month', group: ''};
 
+let stopWatch = null;
+function unwatchReports() { if (stopWatch) stopWatch(); stopWatch = null; }
+// live updates: a new report shows up without reopening the app
+function watchReports(db) {
+  unwatchReports();
+  if (!db.watchReports) return;
+  stopWatch = db.watchReports(A.code, list => {
+    A.reports = list;
+    // don't redraw while the report form or a text input is in use
+    if (S.fromAdmin || (A.tab !== 'feed' && A.tab !== 'stats') || !document.querySelector('.tabs')) return;
+    const y = window.scrollY; renderAdmin(); window.scrollTo(0, y);
+  });
+}
 async function startAdmin() {
   $app.innerHTML = mast('ממשק רכזת') + `<div class="wrap center" style="min-height:30vh"><p class="lead"><span class="spin"></span> מתחבר…</p></div>`;
   let db;
@@ -473,13 +492,15 @@ async function startAdmin() {
     history.replaceState(null, '', location.pathname + '#admin');
   }
   db.onAuth(async user => {
-    if (!user) return loginScreen();
+    if (!user) { unwatchReports(); LS.del('coord_device'); return loginScreen(); }
     try {
       const org = await db.findAdminOrg();
       if (!org) return setupScreen();
       A.org = org; A.code = org.code;
       await loadReports();
+      LS.set('coord_device', true);
       renderAdmin();
+      watchReports(db);
     } catch (e) {
       console.error(e);
       if (e.code === 'permission-denied') { $app.innerHTML = mast('ממשק רכזת') + `<div class="wrap center"><div class="big">אין הרשאה.</div><p class="lead">החשבון ${esc((db.currentEmail && db.currentEmail()) || '')} לא מוגדר כרכזת. צאי ונסי עם החשבון הנכון.</p><div class="stack"><button class="btn" id="lo">יציאה</button></div></div>`; document.getElementById('lo').onclick = () => db.logout().then(() => loginScreen()); }
@@ -621,7 +642,7 @@ function viewFeed() {
     const absent = A.org.kids.filter(k => intersects(k.groups, r.groups) && !r.attendees.includes(k.id));
     return `<div class="card${flag ? ' flag' : ''}"><div class="hd" data-open="${esc(r.id)}">
       <div class="dt">${shortDate(r.date)}<small>${esc(heDay(r.date))}</small></div>
-      <div class="mid"><b>${esc(act)}</b><span>${r.groups.map(g => `<span class="tag">${esc(g)}</span>`).join('')}${flag ? '<span class="tag r">מיוחד</span>' : ''} ${esc(r.instructor)}</span></div>
+      <div class="mid"><b>${esc(act)}</b><span>${r.groups.map(g => `<span class="tag">${esc(g)}</span>`).join('')}${flag ? '<span class="tag r">מיוחד</span>' : ''}${r.pending ? '<span class="tag r">ממתין לשליחה</span>' : ''} ${esc(r.instructor)}</span></div>
       <div class="pct">${s.came}<small>מתוך ${s.expected}</small></div></div>
       ${open ? `<div class="bd">
         ${flag ? `<div class="special">${r.special.followUp ? '<b>⚑ דורש מעקב · </b>' : ''}${esc(r.special.text)}</div>` : ''}
@@ -794,7 +815,7 @@ function bindLists() {
       const db = await getDB();
       if (await db.getOrg(nc)) { toast('הקוד הזה כבר תפוס'); return; }
       await db.moveOrg(A.code, nc, A.org, A.reports);
-      A.code = nc; A.org.code = nc; await loadReports(); renderAdmin(); toast('הקוד שונה ✓');
+      A.code = nc; A.org.code = nc; watchReports(db); await loadReports(); renderAdmin(); toast('הקוד שונה ✓');
     });
   };
   document.getElementById('saveWa').onclick = async () => { A.org.settings = {...(A.org.settings || {}), whatsapp: document.getElementById('wa').value.trim()}; await saveOrg(); toast('נשמר'); };
@@ -812,11 +833,13 @@ function bindLists() {
   };
   document.querySelectorAll('[data-ok]').forEach(b => b.onclick = () => decide(b.dataset.ok, true));
   document.querySelectorAll('[data-no]').forEach(b => b.onclick = () => decide(b.dataset.no, false));
-  document.getElementById('lo').onclick = async () => { await (await getDB()).logout(); loginScreen(); };
+  document.getElementById('lo').onclick = async () => { unwatchReports(); LS.del('coord_device'); await (await getDB()).logout(); loginScreen(); };
 }
 
 /* ---------- boot ---------- */
-function route() { const p = new URLSearchParams(location.search); if (location.hash.startsWith('#admin') || p.has('admin') || p.get('mode') === 'signIn') startAdmin(); else startInstructor(); }
+function route(e) { const p = new URLSearchParams(location.search);
+  const coordStart = !e && !location.hash && !location.search && LS.get('coord_device', false);
+  if (coordStart || location.hash.startsWith('#admin') || p.has('admin') || p.get('mode') === 'signIn') startAdmin(); else startInstructor(); }
 window.addEventListener('hashchange', route);
 if ('serviceWorker' in navigator && location.protocol === 'https:' && !DEMO) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
